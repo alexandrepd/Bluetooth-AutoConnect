@@ -16,7 +16,7 @@
 .PARAMETER Connect
     Attempts to connect the configured device once, then exits.
 #>
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$ConfigPath,
     [switch]$Setup,
@@ -296,10 +296,20 @@ function Connect-Device([string]$DeviceName, [int]$TimeoutSeconds = 10) {
 
     # Render (stereo) filters first; one accepted request is enough.
     $filters = $endpoints | Sort-Object { $_.Flow -ne 'Render' } | Select-Object -ExpandProperty FilterId -Unique
+    $accepted = $false
+    $failures = @()
     foreach ($filterId in $filters) {
         $hr = [BtAutoConnect.BtAudio]::Reconnect($filterId)
-        Write-Verbose ("Reconnect request HRESULT 0x{0:X8} for {1}" -f $hr, $filterId)
-        if ($hr -ge 0) { break }
+        $code = '0x{0:X8}' -f $hr
+        Write-Verbose ("Reconnect request HRESULT {0} for {1}" -f $code, $filterId)
+        if ($hr -ge 0) {
+            $accepted = $true
+            break
+        }
+        $failures += $code
+    }
+    if (-not $accepted) {
+        throw "Windows rejected all reconnect requests (HRESULT: $($failures -join ', ')). Run with -Connect -Verbose for details."
     }
 
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
@@ -307,7 +317,8 @@ function Connect-Device([string]$DeviceName, [int]$TimeoutSeconds = 10) {
         Start-Sleep -Milliseconds 500
         if (Test-DeviceConnected $DeviceName) { return 'Connected' }
     }
-    'Unavailable'
+    Write-Warning "Windows accepted the reconnect request, but no audio endpoint became active within $TimeoutSeconds seconds. Check that the headphones are on and nearby; disconnect them from the Mac and retry. This timeout does not identify the cause."
+    'TimedOut'
 }
 
 $settings = Read-Settings $ConfigPath

@@ -44,7 +44,17 @@ audio API (`KSPROPERTY_ONESHOT_RECONNECT`). No admin rights, no installs.
 Results of `-Connect`:
 - `Connected`: connected successfully.
 - `AlreadyConnected`: nothing to do.
-- `Unavailable`: headphones in the case, out of range, or in use by another device.
+- `TimedOut`: Windows accepted the request, but no audio endpoint became active
+  within 10 seconds. This does not establish whether the headphones are available.
+- An error with HRESULT codes: Windows rejected all reconnect requests.
+
+Use **one hyphen** (`-Connect`), not `--connect`. For a failed connection, run:
+```powershell
+.\src\BluetoothAutoConnect.ps1 -Connect -Verbose
+```
+Keep the headphones on and nearby. To isolate a connection conflict, disconnect
+them from the Mac and retry. If it still fails, check whether **Connect** in
+Windows Bluetooth settings works, and retain the HRESULT output for diagnosis.
 
 ## Configuration
 `config/settings.json`:
