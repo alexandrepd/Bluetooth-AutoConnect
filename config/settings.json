@@ -1,0 +1,8 @@
+{
+  "DeviceName": "AirPods Pro",
+  "CheckIntervalSeconds": 5,
+  "ActiveWithinSeconds": 60,
+  "RetryIntervalSeconds": 15,
+  "MaxRetryAttempts": 5,
+  "LogEnabled": true
+}
