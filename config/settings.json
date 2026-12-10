@@ -1,5 +1,5 @@
 {
-  "DeviceName": "AirPods Pro",
+  "DeviceName": "",
   "CheckIntervalSeconds": 5,
   "ActiveWithinSeconds": 60,
   "RetryIntervalSeconds": 15,

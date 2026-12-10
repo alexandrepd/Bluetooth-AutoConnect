@@ -7,17 +7,20 @@
     Uses KSPROPERTY_ONESHOT_RECONNECT on the device's Bluetooth audio KS filter,
     the same mechanism used by Settings > Bluetooth > "Connect". No admin required.
 
-.PARAMETER List
-    Lists Bluetooth audio endpoints and their state, then exits.
+    On first run (empty DeviceName) it lists the paired Bluetooth audio devices
+    and saves the one you choose to config\settings.json.
 
-.PARAMETER Once
+.PARAMETER Setup
+    Lists paired Bluetooth audio devices and saves the chosen one, then exits.
+
+.PARAMETER Connect
     Attempts to connect the configured device once, then exits.
 #>
 [CmdletBinding()]
 param(
     [string]$ConfigPath,
-    [switch]$List,
-    [switch]$Once
+    [switch]$Setup,
+    [switch]$Connect
 )
 
 $ErrorActionPreference = 'Stop'
@@ -242,8 +245,7 @@ namespace BtAutoConnect
 
 function Read-Settings([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { throw "Config file not found: $Path" }
-    $settings = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
-    if ([string]::IsNullOrWhiteSpace($settings.DeviceName)) { throw "DeviceName is required in $Path" }
+    $settings = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($name in 'CheckIntervalSeconds', 'ActiveWithinSeconds', 'RetryIntervalSeconds', 'MaxRetryAttempts') {
         $value = $settings.$name -as [int]
         if ($null -eq $value -or $value -lt 1) { throw "$name must be a positive integer in $Path" }
@@ -251,9 +253,34 @@ function Read-Settings([string]$Path) {
     $settings
 }
 
+# "X Hands-Free" is the call/microphone profile of the same headset "X".
+function Get-DeviceKey([string]$Name) { $Name -replace ' Hands-Free$', '' }
+
+function Select-Device {
+    $devices = @([BtAutoConnect.BtAudio]::GetEndpoints() |
+        Where-Object { $_.IsBluetooth -and $_.DeviceName } |
+        ForEach-Object { Get-DeviceKey $_.DeviceName } | Sort-Object -Unique)
+    if ($devices.Count -eq 0) { throw 'No paired Bluetooth audio devices found. Pair one in Windows Settings first.' }
+
+    Write-Host "`nPaired Bluetooth audio devices:"
+    for ($i = 0; $i -lt $devices.Count; $i++) { Write-Host ("  [{0}] {1}" -f ($i + 1), $devices[$i]) }
+    do { $n = (Read-Host "Choose a device (1-$($devices.Count))") -as [int] }
+    until ($n -ge 1 -and $n -le $devices.Count)
+    $devices[$n - 1]
+}
+
+function Save-DeviceName([string]$Path, [string]$Name) {
+    $settings = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($settings.PSObject.Properties['DeviceName']) { $settings.DeviceName = $Name }
+    else { $settings | Add-Member -NotePropertyName DeviceName -NotePropertyValue $Name }
+    # UTF-8 keeps typographic characters such as the apostrophe in "Alexandre's AirPods Pro".
+    $settings | ConvertTo-Json | Set-Content -LiteralPath $Path -Encoding UTF8
+    Write-Host "Saved: $Name"
+}
+
 function Get-DeviceEndpoints([string]$DeviceName) {
     [BtAutoConnect.BtAudio]::GetEndpoints() | Where-Object {
-        $_.IsBluetooth -and $_.DeviceName -and $_.DeviceName.IndexOf($DeviceName, [StringComparison]::OrdinalIgnoreCase) -ge 0
+        $_.IsBluetooth -and $_.DeviceName -and (Get-DeviceKey $_.DeviceName) -eq $DeviceName
     }
 }
 
@@ -264,7 +291,7 @@ function Test-DeviceConnected([string]$DeviceName) {
 # Requests a reconnect and waits for an audio endpoint to become active.
 function Connect-Device([string]$DeviceName, [int]$TimeoutSeconds = 10) {
     $endpoints = @(Get-DeviceEndpoints $DeviceName)
-    if ($endpoints.Count -eq 0) { throw "No paired Bluetooth audio device matching '$DeviceName' was found." }
+    if ($endpoints.Count -eq 0) { throw "Paired device '$DeviceName' was not found. Run with -Setup to choose again." }
     if ($endpoints | Where-Object State -eq 'Active') { return 'AlreadyConnected' }
 
     # Render (stereo) filters first; one accepted request is enough.
@@ -285,16 +312,17 @@ function Connect-Device([string]$DeviceName, [int]$TimeoutSeconds = 10) {
 
 $settings = Read-Settings $ConfigPath
 
-if ($List) {
-    [BtAutoConnect.BtAudio]::GetEndpoints() | Where-Object IsBluetooth |
-        Format-Table DeviceName, EndpointName, Flow, State -AutoSize
+if ($Setup -or [string]::IsNullOrWhiteSpace($settings.DeviceName)) {
+    Save-DeviceName $ConfigPath (Select-Device)
+    $settings = Read-Settings $ConfigPath
+    if ($Setup) { return }
+}
+
+if ($Connect) {
+    Write-Host "Connecting to '$($settings.DeviceName)'..."
+    Write-Host "Result: $(Connect-Device $settings.DeviceName)"
     return
 }
 
-if ($Once) {
-    $result = Connect-Device $settings.DeviceName
-    Write-Output "$($settings.DeviceName): $result"
-    return
-}
-
-Write-Output 'Background mode is not implemented yet (Phase 2). Use -List or -Once.'
+Write-Host "Configured device: $($settings.DeviceName)"
+Write-Host 'Background mode is coming in Phase 2. Use -Connect to test, or -Setup to change the device.'
