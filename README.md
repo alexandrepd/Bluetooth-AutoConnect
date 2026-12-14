@@ -206,5 +206,10 @@ uninstallation fails explicitly and leaves startup files intact. Retry later.
 - Ctrl+C allows cleanup; forcibly terminating PowerShell cannot guarantee a final log entry.
 - Only audio devices paired with Windows are listed. Pairings are never changed.
 
+## Continuous integration
+
+GitHub Actions checks PowerShell syntax and compiles the C# helper on Windows.
+These checks do not verify Bluetooth hardware or audio reconnection.
+
 ## License
 [MIT](LICENSE)
